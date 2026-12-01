@@ -19,9 +19,9 @@
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.2.3-c3</string>
+    <string>1.3.0-c3</string>
     <key>CFBundleVersion</key>
-    <string>0133</string>
+    <string>0136</string>
     <key>VRemoterBetaSuffix</key>
     <string></string>
     <key>LSMinimumSystemVersion</key>
