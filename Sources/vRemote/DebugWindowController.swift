@@ -914,6 +914,9 @@ private struct KeyMappingView: View {
         .onAppear {
             if model.c3ReceiverPresent { selectedDevice = .chromecastC3 }
         }
+        .onChange(of: model.c3ReceiverPresent) { present in
+            if present { selectedDevice = .chromecastC3 }
+        }
     }
 
     private var triggerPanel: some View {
@@ -1054,9 +1057,11 @@ private struct KeyMappingView: View {
                     }
                     .labelsHidden()
                     .frame(width: 120)
-                    Button(model.c3RemoteConnected
-                        ? L10n.text("重新配对", "Pair again")
-                        : L10n.text("开始配对", "Pair remote")) {
+                    Button(model.c3PairingActive
+                        ? L10n.text("正在配对…", "Pairing…")
+                        : (model.c3RemoteConnected
+                            ? L10n.text("重新配对", "Pair again")
+                            : L10n.text("开始配对", "Pair remote"))) {
                         model.onC3PairingRequested?()
                     }
                     .buttonStyle(.bordered)
