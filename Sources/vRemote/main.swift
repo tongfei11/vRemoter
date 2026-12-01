@@ -216,6 +216,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard AudioPipe.shared.isRemoteInputEnabled else { return }
             self?.debugWindow.updateRemoteLevel(db)
         }
+        c3Serial.onReceiverStateChanged = { [weak self] state in
+            self?.debugWindow.updateC3ReceiverState(state)
+        }
         c3Serial.onPresenceChanged = { [weak self] present in
             self?.c3ReceiverPresent = present
             self?.updateStatus()

@@ -3,6 +3,10 @@ import Foundation
 
 /// Polls a C3 receiver USB serial port without blocking the AppKit run loop.
 final class C3SerialBridge {
+    var onReceiverStateChanged: ((C3ReceiverState) -> Void)?
+    private var receiverState: C3ReceiverState = .notSelected {
+        didSet { if oldValue != receiverState { onReceiverStateChanged?(receiverState) } }
+    }
     var onPresenceChanged: ((Bool) -> Void)?
     var onConnectionChanged: ((Bool) -> Void)?
     var onPairingStatusChanged: ((String) -> Void)?
@@ -117,9 +121,10 @@ final class C3SerialBridge {
             let responses = decoder.statusResponses
             let events = decoder.append(Data(buffer.prefix(count)))
             if decoder.statusResponses != responses { lastResponse = now }
-            if decoder.isReceiver {
+            if decoder.isResponsiveReceiver {
                 if !present {
                     present = true
+                    receiverState = .ready
                     print("[C3-SERIAL] receiver detected at \(port)")
                     onPresenceChanged?(true)
                 }
@@ -130,6 +135,7 @@ final class C3SerialBridge {
         if now - lastResponse > 35 {
             print("[C3-SERIAL] receiver heartbeat timed out")
             closePort()
+            receiverState = .unresponsive
         } else if now >= nextStatus {
             let result = "s\n".withCString { Darwin.write(descriptor, $0, 2) }
             if result != 2 { closePort() }
@@ -146,20 +152,25 @@ final class C3SerialBridge {
             // AlphaPi has a stable USB product name. Other boards are selected explicitly.
             candidates = availablePorts.filter { $0.hasPrefix("/dev/cu.usbmodemAlphaPi") }
         }
-        guard let candidate = candidates.first else { return }
+        guard let candidate = candidates.first else { receiverState = .notSelected; return }
+        guard FileManager.default.fileExists(atPath: candidate) else {
+            receiverState = .notFound
+            return
+        }
         let fd = Darwin.open(candidate, O_RDWR | O_NOCTTY | O_NONBLOCK)
-        guard fd >= 0 else { return }
+        guard fd >= 0 else { receiverState = .unavailable; return }
         var options = termios()
-        guard tcgetattr(fd, &options) == 0 else { Darwin.close(fd); return }
+        guard tcgetattr(fd, &options) == 0 else { Darwin.close(fd); receiverState = .unavailable; return }
         cfmakeraw(&options)
         cfsetspeed(&options, speed_t(B115200))
         options.c_cflag |= tcflag_t(CLOCAL | CREAD)
         options.c_cflag &= ~tcflag_t(HUPCL)
         guard tcsetattr(fd, TCSANOW, &options) == 0,
               ioctl(fd, UInt(TIOCEXCL), 0) == 0
-        else { Darwin.close(fd); return }
+        else { Darwin.close(fd); receiverState = .unavailable; return }
         var modemBits = Int32(TIOCM_DTR | TIOCM_RTS)
         _ = ioctl(fd, UInt(TIOCMBIC), &modemBits)
+        if receiverState != .unresponsive { receiverState = .checking }
         descriptor = fd
         port = candidate
         decoder = C3SerialProtocol()
@@ -182,6 +193,7 @@ final class C3SerialBridge {
         }
         descriptor = -1
         port = nil
+        receiverState = .notFound
         if present {
             present = false
             onPresenceChanged?(false)

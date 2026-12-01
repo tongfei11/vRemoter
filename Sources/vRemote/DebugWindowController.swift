@@ -259,6 +259,7 @@ private final class ConsoleViewModel: ObservableObject {
     @Published var bluetoothGranted = false
     @Published var x6Connected = false
     @Published var chromecastConnected = false
+    @Published var c3ReceiverState: C3ReceiverState = .notSelected
     @Published var c3ReceiverPresent = false
     @Published var c3RemoteConnected = false
     @Published var c3VoiceReady = false
@@ -272,6 +273,23 @@ private final class ConsoleViewModel: ObservableObject {
     @Published var showX6MicHint = !UserDefaults.standard.bool(
         forKey: "vRemoter.hasCompletedX6MicTest"
     )
+
+    var c3ReceiverStatus: String {
+        switch c3ReceiverState {
+        case .notSelected: return L10n.text("请选择串口", "Select a port")
+        case .notFound: return L10n.text("未找到接收器", "Receiver not found")
+        case .checking: return L10n.text("确认接收器中", "Checking receiver")
+        case .ready: return L10n.text("已连接", "Connected")
+        case .unresponsive: return L10n.text("无响应，正在重试", "No response, retrying")
+        case .unavailable: return L10n.text("串口无法打开", "Cannot open port")
+        }
+    }
+
+    var c3RemoteStatus: String {
+        if !c3ReceiverPresent { return L10n.text("等待接收器就绪", "Waiting for receiver") }
+        if c3PairingActive { return L10n.text("正在配对", "Pairing") }
+        return c3RemoteConnected ? L10n.text("已连接", "Connected") : L10n.text("等待连接", "Waiting for connection")
+    }
 
     private var donationPromptShownInSession = false
 
@@ -548,6 +566,10 @@ final class DebugWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
+    func updateC3ReceiverState(_ state: C3ReceiverState) {
+        model.c3ReceiverState = state
+    }
+
     func updateC3PairingStatus(_ status: String) {
         model.c3PairingStatus = status
     }
@@ -716,6 +738,9 @@ private struct StudioMixerView: View {
     }
 
     private var statusText: String {
+        if !model.c3SelectedPort.isEmpty && !model.c3ReceiverPresent {
+            return L10n.text("C3 接收器：", "C3 receiver: ") + model.c3ReceiverStatus
+        }
         if model.c3ReceiverPresent && !model.bleConnected {
             if !model.accessibilityGranted { return L10n.text("需要辅助功能授权", "Accessibility required") }
             return model.c3RemoteConnected
@@ -728,7 +753,7 @@ private struct StudioMixerView: View {
         if model.hidConnected && model.bleConnected {
             return L10n.text("正在运行", "Running")
         }
-        return L10n.text("正在连接", "Connecting")
+        return L10n.text("等待遥控器连接", "Waiting for remote connection")
     }
 
     private var statusColor: Color {
@@ -912,7 +937,10 @@ private struct KeyMappingView: View {
             }
         }
         .onAppear {
-            if model.c3ReceiverPresent { selectedDevice = .chromecastC3 }
+            if model.c3ReceiverPresent || !model.c3SelectedPort.isEmpty { selectedDevice = .chromecastC3 }
+        }
+        .onChange(of: model.c3SelectedPort) { port in
+            if !port.isEmpty { selectedDevice = .chromecastC3 }
         }
         .onChange(of: model.c3ReceiverPresent) { present in
             if present { selectedDevice = .chromecastC3 }
@@ -934,7 +962,11 @@ private struct KeyMappingView: View {
                 Text(selectedDevice == .chromecastC3
                     ? (model.c3VoiceReady
                         ? L10n.text("普通按键使用下方映射。语音键按住说话，松手结束。", "Use the mappings below. Hold the voice key to talk, then release.")
-                        : L10n.text("普通按键使用下方映射。正在连接接收器语音服务。", "Use the mappings below. Connecting receiver voice service."))
+                        : (!model.c3ReceiverPresent
+                            ? L10n.text("先连接 C3 接收器，再配对遥控器。", "Connect the C3 receiver, then pair the remote.")
+                            : (!model.c3RemoteConnected
+                                ? L10n.text("接收器已连接，等待遥控器。可按键唤醒或点击开始配对。", "Receiver connected. Wake the remote or click Pair.")
+                                : L10n.text("遥控器已连接，正在协商语音服务。", "Remote connected. Negotiating voice service."))))
                     : L10n.text(
                     model.voiceBackend == .wechat ? "微信设置：按住说话 = Fn；麦克风 = vRemoteDr 2ch。遥控器按住说话，松手结束。" : "这里必须与豆包输入法中的语音快捷键保持一致。",
                     "The remote voice key and Mac keyboard both use this trigger. It must match Doubao Input Method's voice shortcut."
@@ -1057,6 +1089,13 @@ private struct KeyMappingView: View {
                     }
                     .labelsHidden()
                     .frame(width: 120)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(L10n.text("接收器：", "Receiver: ") + model.c3ReceiverStatus)
+                        Text(L10n.text("遥控器：", "Remote: ") + model.c3RemoteStatus)
+                    }
+                    .font(.system(size: 10))
+                    .foregroundStyle(ConsoleTheme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                     Button(model.c3PairingActive
                         ? L10n.text("正在配对…", "Pairing…")
                         : (model.c3RemoteConnected
@@ -1067,7 +1106,9 @@ private struct KeyMappingView: View {
                     .buttonStyle(.bordered)
                     .disabled(!model.c3ReceiverPresent || model.c3PairingActive)
                     Text(model.c3PairingStatus.isEmpty
-                        ? L10n.text("按住返回＋主页进入配对", "Hold Back + Home to pair")
+                        ? (model.c3ReceiverPresent
+                            ? L10n.text("点击配对，再按住返回＋主页", "Click Pair, then hold Back + Home")
+                            : L10n.text("接收器就绪后可开始配对", "Pairing available when receiver is ready"))
                         : model.c3PairingStatus)
                         .font(.system(size: 9.5))
                         .foregroundStyle(ConsoleTheme.secondary)
@@ -1117,7 +1158,7 @@ private struct KeyMappingView: View {
                                 button: button,
                                 enabled: mappings.isEnabled(selectedDevice),
                                 receiverVoiceStatus: selectedDevice == .chromecastC3
-                                    ? (model.c3VoiceReady ? model.voiceBackend.title : L10n.text("语音协商中", "Connecting voice"))
+                                    ? (model.c3VoiceReady ? model.voiceBackend.title : (model.c3RemoteConnected ? L10n.text("语音协商中", "Connecting voice") : L10n.text("等待遥控器", "Waiting for remote")))
                                     : nil
                             )
                         }
@@ -1436,7 +1477,7 @@ private struct RemoteProductImage: View {
                         .resizable()
                         .interpolation(.high)
                         .aspectRatio(contentMode: .fit)
-                        .frame(width: 112, height: kind == .chromecastC3 ? 230 : 304)
+                        .frame(width: 112, height: kind == .chromecastC3 ? 190 : 304)
                 } else {
                     Image(nsImage: image)
                         .resizable()
@@ -1455,7 +1496,7 @@ private struct RemoteProductImage: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .frame(height: kind == .chromecastC3 ? 230 : (kind == .chromecast ? 304 : 260))
+        .frame(height: kind == .chromecastC3 ? 190 : (kind == .chromecast ? 304 : 260))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(kind.title)
     }

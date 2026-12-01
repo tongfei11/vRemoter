@@ -1,5 +1,10 @@
 import Foundation
 
+/// USB transport readiness is independent of the remote's BLE connection.
+enum C3ReceiverState: Equatable {
+    case notSelected, notFound, checking, ready, unresponsive, unavailable
+}
+
 /// Line protocol emitted by the C3 RemoteReceiver firmware.
 struct C3SerialProtocol {
     enum Event: Equatable {
@@ -20,6 +25,7 @@ struct C3SerialProtocol {
     private var pressedButton: String?
     private(set) var isReceiver = false
     private(set) var statusResponses = 0
+    var isResponsiveReceiver: Bool { isReceiver && statusResponses > 0 }
 
     mutating func append(_ data: Data) -> [Event] {
         var events: [Event] = []

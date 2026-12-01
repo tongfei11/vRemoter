@@ -4,6 +4,15 @@ func require(_ condition: @autoclosure () -> Bool, _ message: String) {
     guard condition() else { fatalError(message) }
 }
 
+var handshake = C3SerialProtocol()
+_ = handshake.append(Data("BOOT RemoteReceiver build=0009\n".utf8))
+require(!handshake.isResponsiveReceiver, "boot output alone must not enable pairing")
+let offlineStatus = handshake.append(Data("STATUS build=0009 connected=0 authenticated=0 ready=0 pairing=0 voice=0\n".utf8))
+require(handshake.isResponsiveReceiver, "receiver responds even when remote is offline")
+require(!offlineStatus.contains(.connection(true)), "USB handshake must not mark remote connected")
+_ = handshake.reset()
+require(!handshake.isResponsiveReceiver, "USB disconnect invalidates the handshake")
+
 var decoder = C3SerialProtocol()
 require(decoder.append(Data("STATUS build=0002 connected=1 authenti".utf8)).isEmpty, "partial status must wait")
 require(decoder.append(Data("cated=1 ready=1\r\n".utf8)) == [.connection(true)], "complete status enables input")
